@@ -22,9 +22,9 @@
   .bar{ position:absolute; left:16px; right:16px; bottom:12px; height:16px; border-radius:8px; background:rgba(255,255,255,.5); overflow:hidden; pointer-events:none; }
   .bar i{ display:block; height:100%; width:0; background:#ff5fa2; border-radius:8px; transition:width .15s; }
   .tray{ padding:12px 10px 14px; display:flex; flex-direction:column; gap:10px; }
-  .dots{ display:flex; gap:8px; justify-content:center; }
-  .dot{ width:44px; height:44px; border-radius:22px; background:#45307a; display:flex; align-items:center; justify-content:center; opacity:.55; }
-  .dot.on{ background:#fff; opacity:1; outline:4px solid #ffd23f; } .dot.done{ background:#3ddbb4; opacity:1; }
+  .dots{ display:grid; grid-template-columns:repeat(9,1fr); gap:6px; justify-items:center; }
+  .dot{ width:38px; height:38px; border-radius:19px; border:none; padding:0; background:#fff; display:flex; align-items:center; justify-content:center; cursor:pointer; }
+  .dot.on{ outline:4px solid #ffd23f; transform:scale(1.08); } .dot.done{ background:#3ddbb4; }
   .swatches{ display:flex; gap:12px; justify-content:center; min-height:52px; align-items:center; }
   .sw{ width:50px; height:50px; border-radius:25px; border:4px solid #fff; cursor:pointer; }
   .sw.on{ border-color:#ffd23f; transform:scale(1.12); }
@@ -32,6 +32,11 @@
   .big.alt{ background:#fff; color:#2b1b4a; }
   .cover{ position:absolute; inset:0; background:#2b1b4a; color:#fff; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:16px; text-align:center; padding:24px; z-index:5; }
   .cover h1{ margin:0; font-size:34px; color:#ffd23f; } .cover p{ margin:0; font-weight:700; line-height:1.45; max-width:320px; color:#e6dcfa; }
+  .shutter{ position:absolute; right:14px; bottom:70px; width:66px; height:66px; border-radius:33px; border:5px solid #ff5fa2; background:#fff; display:flex; align-items:center; justify-content:center; cursor:pointer; }
+  .shutter span{ width:40px; height:40px; border-radius:20px; background:#ff5fa2; }
+  .product{ position:absolute; left:12px; top:76px; width:78px; height:78px; border-radius:22px; background:#fff; display:flex; align-items:center; justify-content:center; box-shadow:0 6px 16px rgba(0,0,0,.3); transform:translateX(-120px) rotate(-12deg); pointer-events:none; }
+  .product.in{ animation:slidein 2.6s ease forwards; }
+  @keyframes slidein{ 0%{ transform:translateX(-120px) rotate(-12deg) } 14%{ transform:translateX(0) rotate(4deg) } 20%,80%{ transform:translateX(0) rotate(0) } 100%{ transform:translateX(-120px) rotate(-12deg) } }
   .finish{ position:absolute; left:0; right:0; bottom:70px; display:none; justify-content:center; gap:12px; }
   .finish.show{ display:flex; }
 </style>
@@ -44,10 +49,11 @@
     <div class="pill"><i></i>LIVE</div>
     <button class="round" id="redo" aria-label="Wash off and start again"><svg width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="14" rx="8" ry="6" fill="#ffd36b"/><circle cx="9" cy="12" r="1.5" fill="#fff"/><circle cx="15" cy="15" r="1.5" fill="#fff"/></svg></button>
     <button class="round" id="snd" aria-label="Sound"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#2b1b4a" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path id="sndwave" d="M17 9a4 4 0 0 1 0 6"/></svg></button>
+    <div class="product" id="product"></div>
     <div class="bubble" id="bubble"></div>
     <div class="hint" id="hint">Getting ready…</div>
     <div class="bar"><i id="barfill"></i></div>
-    <div class="finish" id="finish"><button class="big" id="photo">Take photo</button><button class="big alt" id="again">Play again</button></div>
+    <button class="shutter" id="photo" aria-label="Take a photo"><span></span></button>
     <div class="cover" id="cover">
       <h1>Magic Mirror</h1>
       <p>See yourself live and put on makeup with your finger. The camera picture stays on this device and is never uploaded.</p>
@@ -75,7 +81,10 @@ function ac(){ if(!AC){ try{ AC=new (window.AudioContext||window.webkitAudioCont
 function tone(f,dur,{type='sine',vol=.07,slide=0,delay=0}={}){ if(!AC||!soundOn) return; const t=AC.currentTime+delay, o=AC.createOscillator(), n=AC.createGain();
   o.type=type; o.frequency.setValueAtTime(f,t); if(slide) o.frequency.linearRampToValueAtTime(f+slide,t+dur);
   n.gain.setValueAtTime(0,t); n.gain.linearRampToValueAtTime(vol,t+.02); n.gain.exponentialRampToValueAtTime(.0001,t+dur); o.connect(n).connect(AC.destination); o.start(t); o.stop(t+dur+.05); }
-const SFX={ pop(){ tone(620,.08,{type:'triangle',vol:.05}); }, dab(){ tone(900+Math.random()*300,.05,{vol:.02}); },
+function hush(dur,{freq=2400,q=.8,vol=.05,type='bandpass'}={}){ if(!AC||!soundOn) return; const n=Math.floor(AC.sampleRate*dur), buf=AC.createBuffer(1,n,AC.sampleRate), d=buf.getChannelData(0); for(let i=0;i<n;i++) d[i]=(Math.random()*2-1)*Math.sin(Math.PI*i/n);
+  const src=AC.createBufferSource(), f=AC.createBiquadFilter(), gn=AC.createGain(); src.buffer=buf; f.type=type; f.frequency.value=freq*(.85+Math.random()*.3); f.Q.value=q; gn.gain.value=vol; src.connect(f).connect(gn).connect(AC.destination); src.start(); }
+const RUBSND={ base:()=>hush(.22,{freq:1400,vol:.06}), cheeks:()=>hush(.2,{freq:1800,vol:.06}), glow:()=>hush(.2,{freq:2600,vol:.05}), lids:()=>hush(.14,{freq:3200,vol:.045}), brow:()=>hush(.07,{freq:5200,q:3,vol:.05}), liner:()=>hush(.07,{freq:6000,q:4,vol:.045}), lash:()=>hush(.06,{freq:4200,q:2,vol:.04}), lips:()=>hush(.16,{freq:900,q:1.2,vol:.06}), gloss:()=>{ hush(.12,{freq:700,q:2,vol:.05}); tone(1400,.05,{vol:.012}); } };
+const SFX={ click(){ hush(.03,{freq:3500,q:6,vol:.12}); tone(1900,.03,{type:'square',vol:.015}); }, pop(){ tone(620,.08,{type:'triangle',vol:.05}); }, dab(){ tone(900+Math.random()*300,.05,{vol:.02}); },
   yay(){ [523,659,784,1047].forEach((f,i)=>tone(f,.16,{type:'triangle',vol:.06,delay:i*.08})); },
   cheer(){ [523,659,784,1047,784,1047,1319].forEach((f,i)=>tone(f,.18,{type:'triangle',vol:.06,delay:i*.1})); },
   sparkle(){ [1568,2093,2637].forEach((f,i)=>tone(f,.25,{vol:.035,delay:i*.06})); }, heart(){ tone(880,.12,{vol:.03,slide:200}); } };
@@ -87,151 +96,239 @@ $('snd').onclick=()=>{ soundOn=!soundOn; $('sndwave').style.display=soundOn?'':'
 // ---------- face landmark indices (MediaPipe face mesh) ----------
 const LIPS_OUT=[61,146,91,181,84,17,314,405,321,375,291,409,270,269,267,0,37,39,40,185];
 const LIPS_IN=[78,95,88,178,87,14,317,402,318,324,308,415,310,311,312,13,82,81,80,191];
-const EYE_UP={ L:[33,246,161,160,159,158,157,173,133], R:[362,398,384,385,386,387,388,466,263] };
-const EYE_ALL={ L:[33,7,163,144,145,153,154,155,133,173,157,158,159,160,161,246], R:[362,382,381,380,374,373,390,249,263,466,388,387,386,385,384,398] };
-const BROW={ L:105, R:334 }, EYETOP={ L:159, R:386 }, CHEEK={ L:50, R:280 };
-
-// ---------- steps ----------
-const STEPS=[
-  { id:'lips', say:"Let's colour your lips! Rub your lips on the screen.", hint:'Rub the lipstick on your lips', colors:['#e2508a','#c2185b','#9c27b0','#ff7a59','#d6263c'],
-    icon:'<svg width="24" height="24" viewBox="0 0 24 24"><rect x="8" y="10" width="8" height="12" rx="2" fill="#7a5ad0"/><path d="M9 10V5l6-3v8z" fill="#e2508a"/></svg>' },
-  { id:'cheeks', say:'Now pink cheeks! Rub both cheeks.', hint:'Rub blush on both cheeks', colors:['#ff7a8a','#ff9fc4','#ff9466','#e26a9a'],
-    icon:'<svg width="24" height="24" viewBox="0 0 24 24"><rect x="10.5" y="10" width="3" height="12" rx="1.5" fill="#c08a5a"/><circle cx="12" cy="7" r="5" fill="#ff9fc4"/></svg>' },
-  { id:'lids', say:'Pretty colours above your eyes! Rub just above your eyes.', hint:'Rub colour above your eyes', colors:['#b56cf0','#6fb8ff','#ffb347','#ff8fc8','#7ad6a0'],
-    icon:'<svg width="24" height="24" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="3" fill="#2b1b4a"/><circle cx="8" cy="12" r="3" fill="#b56cf0"/><circle cx="16" cy="12" r="3" fill="#6fb8ff"/></svg>' },
-  { id:'sparkle', say:'Sparkle time! Tap your face to add stars.', hint:'Tap your face to add 6 sparkles', colors:['#ffd54a','#ff8fc8','#9fe3ff','#c9a6ff'],
-    icon:'<svg width="24" height="24" viewBox="0 0 24 24"><path d="M12 3l2 5 5 2-5 2-2 5-2-5-5-2 5-2z" fill="#ffc83d"/></svg>' },
-  { id:'crown', say:'Last one! Tap your head to put on a crown.', hint:'Tap your head for a crown', colors:['#ffd23f','#ff8fc8','#9fe3ff'],
-    icon:'<svg width="24" height="24" viewBox="0 0 24 24"><path d="M3 18l2-11 4 5 3-7 3 7 4-5 2 11z" fill="#ffd23f" stroke="#2b1b4a" stroke-width="1.4" stroke-linejoin="round"/></svg>' },
+const EYE_UP={ L:[33,246,161,160,159,158,157,173,133], R:[263,466,388,387,386,385,384,398,362] };   // outer corner first
+const EYE_LOW={ L:[33,7,163,144,145,153,154,155,133], R:[263,249,390,373,374,380,381,382,362] };
+const BROWS={ L:[70,63,105,66,107], R:[300,293,334,296,336] }, OVAL=[10,338,297,332,284,251,389,356,454,323,361,288,397,365,379,378,400,377,152,148,176,149,150,136,172,58,132,93,234,127,162,21,54,103,67,109];
+const BROW={ L:105, R:334 }, EYETOP={ L:159, R:386 }, CHEEK={ L:50, R:280 }, BONE={ L:116, R:345 }, EAR={ L:132, R:361 };
+const C6=['#e2508a','#c2185b','#d6263c','#ff7a59','#9c27b0','#8a3a44'];
+const I=(p)=>`<svg width="26" height="26" viewBox="0 0 24 24">${p}</svg>`;
+// ---------- the makeup box: 15 things to play with ----------
+const TOOLS=[
+ { id:'base', kind:'rub', say:'Foundation! Rub all over your face.', v:['auto'], icon:I('<rect x="8" y="9" width="8" height="13" rx="2" fill="#e8b894" stroke="#2b1b4a" stroke-width="1.2"/><rect x="10" y="3" width="4" height="6" fill="#2b1b4a"/>') },
+ { id:'brow', kind:'rub', say:'Eyebrows! Rub your eyebrows.', v:['#2a1a14','#4a2a18','#6b4a32'], icon:I('<path d="M3 14q8-9 18-3" stroke="#2a1a14" stroke-width="3.5" fill="none" stroke-linecap="round"/>') },
+ { id:'lips', kind:'rub', say:'Lipstick! Rub your lips.', v:C6, icon:I('<rect x="8" y="10" width="8" height="12" rx="2" fill="#7a5ad0"/><path d="M9 10V5l6-3v8z" fill="#e2508a"/>') },
+ { id:'gloss', kind:'rub', say:'Shiny lip gloss! Rub your lips.', v:['#ffffff','#ffc2d8','#ffe08a'], icon:I('<rect x="9" y="9" width="6" height="13" rx="3" fill="#ffc2d8" stroke="#2b1b4a" stroke-width="1.2"/><rect x="10" y="2" width="4" height="7" rx="1" fill="#2b1b4a"/><path d="M11 13v5" stroke="#fff" stroke-width="1.5" stroke-linecap="round"/>') },
+ { id:'cheeks', kind:'rub', say:'Blush! Rub your cheeks.', v:['#ff7a8a','#ff9fc4','#ff9466','#e26a9a','#c95a6a'], icon:I('<rect x="10.5" y="10" width="3" height="12" rx="1.5" fill="#c08a5a"/><circle cx="12" cy="7" r="5" fill="#ff9fc4"/>') },
+ { id:'lids', kind:'rub', say:'Eye colour! Rub above your eyes.', v:['#b56cf0','#6fb8ff','#ffb347','#ff8fc8','#7ad6a0','#c9a227'], icon:I('<rect x="3" y="6" width="18" height="12" rx="3" fill="#2b1b4a"/><circle cx="8" cy="12" r="3" fill="#b56cf0"/><circle cx="16" cy="12" r="3" fill="#6fb8ff"/>') },
+ { id:'liner', kind:'rub', say:'Kajal! Rub your eyes gently.', v:['#15100e','#4a2a18','#1f3f8a','#2f7a55'], icon:I('<path d="M4 20L16 6l3 3L7 21z" fill="#15100e"/><path d="M16 6l2-3 4 4-3 2z" fill="#c9a227"/>') },
+ { id:'lash', kind:'rub', say:'Long lashes! Rub your eyes.', v:['#15100e','#3b2a6b'], icon:I('<path d="M3 14q9-10 18 0" stroke="#15100e" stroke-width="2.4" fill="none" stroke-linecap="round"/><path d="M6 11l-2-3M10 8.5l-1-3.5M14 8.5l1-3.5M18 11l2-3" stroke="#15100e" stroke-width="2" stroke-linecap="round"/>') },
+ { id:'glow', kind:'rub', say:'Glow! Rub your nose and cheeks.', v:['#fff1c9','#ffffff','#ffd9e6'], icon:I('<circle cx="12" cy="12" r="5" fill="#ffe08a"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M5 19l2-2" stroke="#ffc83d" stroke-width="2" stroke-linecap="round"/>') },
+ { id:'bindi', kind:'tap', say:'A bindi! Tap your forehead.', v:['#d6263c','#7a1030','#15100e','#c9a227','#e2508a'], icon:I('<circle cx="12" cy="12" r="9" fill="#f3c9a4"/><circle cx="12" cy="9" r="2.6" fill="#d6263c"/>') },
+ { id:'tikka', kind:'tap', say:'A maang tikka! Tap your head.', v:['#c9a227','#d6263c','#3ddbb4'], icon:I('<path d="M12 2v10" stroke="#c9a227" stroke-width="2" stroke-dasharray="2 1.5"/><circle cx="12" cy="16" r="5" fill="#c9a227"/><circle cx="12" cy="16" r="2" fill="#d6263c"/>') },
+ { id:'ear', kind:'tap', say:'Earrings! Tap your ear.', v:['#c9a227','#ff5fa2','#5cc8ff','#3ddbb4'], icon:I('<circle cx="12" cy="5" r="2" fill="#c9a227"/><path d="M6 15a6 6 0 0 1 12 0z" fill="#c9a227"/><circle cx="8" cy="18" r="1.6" fill="#d6263c"/><circle cx="12" cy="19" r="1.6" fill="#d6263c"/><circle cx="16" cy="18" r="1.6" fill="#d6263c"/>') },
+ { id:'stars', kind:'tap', say:'Sparkles! Tap your face.', v:['#ffd54a','#ff8fc8','#9fe3ff','#c9a6ff','#ffffff'], icon:I('<path d="M12 3l2 5 5 2-5 2-2 5-2-5-5-2 5-2z" fill="#ffc83d"/><path d="M19 15l1 2 2 1-2 1-1 2-1-2-2-1 2-1z" fill="#ff8fc8"/>') },
+ { id:'stick', kind:'tap', say:'Stickers! Tap your face.', v:['heart','flower','butterfly','moon'], icon:I('<path d="M12 20C2 13 5 4 12 9c7-5 10 4 0 11z" fill="#ff5fa2"/>') },
+ { id:'paint', kind:'tap', say:'Face paint! Tap your face.', v:['tiger','butterfly','cat','rainbow'], icon:I('<path d="M5 19l9-9 3 3-9 9H5z" fill="#ff9b54"/><path d="M14 10l3-6 4 4-4 5z" fill="#2b1b4a"/>') },
+ { id:'crown', kind:'tap', say:'A crown! Tap your head.', v:['crown','tiara','flowers','cat'], icon:I('<path d="M3 18l2-11 4 5 3-7 3 7 4-5 2 11z" fill="#ffd23f" stroke="#2b1b4a" stroke-width="1.4" stroke-linejoin="round"/>') },
+ { id:'glass', kind:'tap', say:'Funny glasses! Tap your eyes.', v:['hearts','stars','round'], icon:I('<circle cx="7" cy="13" r="4.5" fill="#ff8fc8" stroke="#2b1b4a" stroke-width="1.6"/><circle cx="17" cy="13" r="4.5" fill="#ff8fc8" stroke="#2b1b4a" stroke-width="1.6"/><path d="M11 12q1-1.5 2 0" stroke="#2b1b4a" stroke-width="1.6" fill="none"/>') },
 ];
-const look={ lips:{a:0,c:null}, cheekL:{a:0}, cheekR:{a:0}, cheekC:null, lidL:{a:0}, lidR:{a:0}, lidC:null, stars:[], crown:null };
-let step=0, color=STEPS[0].colors[0], finished=false, stepBusy=false, lastTouch=0, face=null, blend={}, particles=[];
-function progress(){ const id=STEPS[step].id;
-  return id==='lips'?look.lips.a : id==='cheeks'?(look.cheekL.a+look.cheekR.a)/2 : id==='lids'?(look.lidL.a+look.lidR.a)/2 : id==='sparkle'?Math.min(1,look.stars.length/6) : (look.crown?1:0); }
-function renderUI(){ const st=STEPS[step];
-  $('dots').innerHTML=STEPS.map((s,i)=>`<div class="dot ${finished||i<step?'done':i===step?'on':''}">${s.icon}</div>`).join('');
-  if(!st.colors.includes(color)) color=st.colors[0];
-  $('swatches').innerHTML=finished?'':st.colors.map(c=>`<button class="sw ${c===color?'on':''}" style="background:${c}" data-c="${c}" aria-label="colour"></button>`).join('');
-  $('barfill').style.width=Math.round((finished?1:progress())*100)+'%'; }
-$('swatches').onclick=e=>{ const b=e.target.closest('.sw'); if(!b) return; ac(); SFX.pop(); color=b.dataset.c; applyColor(); renderUI(); };
-function applyColor(){ const id=STEPS[step].id; if(id==='lips') look.lips.c=color; if(id==='cheeks') look.cheekC=color; if(id==='lids') look.lidC=color; if(id==='crown'&&look.crown) look.crown=color; }
+const VSW={ auto:'#e8b894', heart:'#ff5fa2', flower:'#ffb347', butterfly:'#b56cf0', moon:'#ffe08a', tiger:'#ff9b54', cat:'#b0a8b8', rainbow:'conic-gradient(#ff5f5f,#ffb347,#ffe45c,#7ad67a,#5cc8ff,#b56cf0,#ff5f5f)', crown:'#ffd23f', tiara:'#e8e8f5', flowers:'#ff8fc8', hearts:'#ff5fa2', stars:'#ffd23f', round:'#5cc8ff' };
+const fresh=()=>({ amt:{}, col:{}, stars:[], sticks:[], bindi:null, tikka:null, ear:null, paint:null, crown:null, glass:null });
+let look=fresh(), done=new Set(), tool=TOOLS[0], variant=TOOLS[0].v[0], finished=false, stepBusy=false, lastTouch=0, face=null, blend={}, particles=[];
+const A=k=>look.amt[k]||0;
+function progress(t=tool){ switch(t.id){ case 'lips': return A('lips'); case 'gloss': return A('gloss'); case 'cheeks': return (A('cheekL')+A('cheekR'))/2; case 'lids': return (A('lidL')+A('lidR'))/2;
+  case 'liner': return (A('linerL')+A('linerR'))/2; case 'lash': return (A('lashL')+A('lashR'))/2; case 'glow': return A('glow'); case 'base': return A('base'); case 'brow': return (A('browL')+A('browR'))/2;
+  case 'stars': return Math.min(1,look.stars.length/5); case 'stick': return Math.min(1,look.sticks.length/3); default: return look[t.id]?1:0; } }
+function renderUI(){ $('dots').innerHTML=TOOLS.map(t=>`<button class="dot ${t===tool?'on':done.has(t.id)?'done':''}" data-t="${t.id}" aria-label="${t.id}">${t.icon}</button>`).join('');
+  $('swatches').innerHTML=tool.v.map(c=>`<button class="sw ${c===variant?'on':''}" style="background:${VSW[c]||c}" data-c="${c}" aria-label="choice"></button>`).join('');
+  $('barfill').style.width=Math.round(progress()*100)+'%'; }
+function pick(t,speak=true){ const pc=$('product'); pc.innerHTML=t.icon.replace('width="26" height="26"','width="54" height="54"'); pc.classList.remove('in'); void pc.offsetWidth; pc.classList.add('in'); SFX.click(); tool=t; variant=look.col[t.id]||look[t.id]||t.v[0]; if(!t.v.includes(variant)) variant=t.v[0]; renderUI(); hint(t.say); if(speak) say(t.say); lastTouch=performance.now(); }
+$('dots').onclick=e=>{ const b=e.target.closest('.dot'); if(!b) return; ac(); SFX.pop(); pick(TOOLS.find(t=>t.id===b.dataset.t)); };
+$('swatches').onclick=e=>{ const b=e.target.closest('.sw'); if(!b) return; ac(); SFX.pop(); variant=b.dataset.c;
+  if(tool.kind==='rub') look.col[tool.id]=variant; else if(look[tool.id]&&!Array.isArray(look[tool.id])) look[tool.id]=variant; renderUI(); };
 const hintEl=$('hint'); function hint(t){ hintEl.textContent=t; }
-const bub=$('bubble'); let bubT; function bubble(t,ms=1600){ bub.textContent=t; bub.classList.add('show'); clearTimeout(bubT); bubT=setTimeout(()=>bub.classList.remove('show'),ms); }
-function startStep(){ const st=STEPS[step]; color=st.colors[0]; applyColor(); renderUI(); hint(st.hint); say(st.say); lastTouch=performance.now(); }
-function stepDone(){ if(stepBusy) return; stepBusy=true; const w=['Beautiful!','So pretty!','Wow, lovely!','Sparkly!','Like a queen!'][step]; bubble(w,2000); say(w); SFX.yay(); burst(14);
-  $('barfill').style.width='100%';
-  setTimeout(()=>{ stepBusy=false; if(step<STEPS.length-1){ step++; startStep(); } else finish(); },2400); }
-function finish(){ finished=true; renderUI(); hint('You look amazing!'); bubble('All done!',2600); say('All done! You look amazing!'); SFX.cheer(); burst(30); $('finish').classList.add('show'); }
-function reset(){ Object.assign(look,{ lips:{a:0,c:null}, cheekL:{a:0}, cheekR:{a:0}, cheekC:null, lidL:{a:0}, lidR:{a:0}, lidC:null, stars:[], crown:null });
-  step=0; finished=false; stepBusy=false; $('finish').classList.remove('show'); startStep(); }
-$('redo').onclick=()=>{ ac(); reset(); }; $('again').onclick=()=>{ ac(); reset(); };
+const bub=$('bubble'); let bubT; function bubble(t,ms=1400){ bub.textContent=t; bub.classList.add('show'); clearTimeout(bubT); bubT=setTimeout(()=>bub.classList.remove('show'),ms); }
+const PRAISE=['Beautiful!','So pretty!','Wow!','Lovely!','Sparkly!','Like a queen!','Amazing!'];
+function toolDone(){ if(done.has(tool.id)||stepBusy) return; done.add(tool.id); stepBusy=true; const w=PRAISE[done.size%PRAISE.length]; bubble(w); say(w); SFX.yay(); burst(10); renderUI();
+  setTimeout(()=>{ stepBusy=false; const i=TOOLS.indexOf(tool); const next=[...TOOLS.slice(i+1),...TOOLS.slice(0,i)].find(t=>!done.has(t.id));
+    if(next) pick(next); else { bubble('All done!',2400); say('All done! You look amazing! Take a photo!'); SFX.cheer(); burst(30); hint('You look amazing! Press the camera.'); } },1500); }
+function reset(){ look=fresh(); done=new Set(); stepBusy=false; pick(TOOLS[0]); }
+$('redo').onclick=()=>{ ac(); reset(); };
 
 // ---------- geometry: video -> canvas (mirrored, auto-framed on the face) ----------
 let T={ s:1, x:0, y:0 }, W=0, H=0, DPR=1;
 function resize(){ const r=cv.getBoundingClientRect(); DPR=Math.min(2,window.devicePixelRatio||1); W=r.width; H=r.height; cv.width=Math.round(W*DPR); cv.height=Math.round(H*DPR); }
 window.addEventListener('resize',resize);
 function targetT(){ const vw=video.videoWidth||640, vh=video.videoHeight||480; let s=Math.max(W/vw,H/vh), cx=vw/2, cy=vh/2;
-  if(face){ const fw=face.w*vw; s=Math.min(Math.max(s,W*.62/fw),s*2.6); cx=face.cx*vw; cy=face.cy*vh; }
-  let x=W/2-(vw-cx)*s, y=H*.46-cy*s;                       // mirrored: screen x = x + (vw - px)*s
-  x=Math.min(0,Math.max(W-vw*s,x)); y=Math.min(0,Math.max(H-vh*s,y)); return {s,x,y}; }
+  if(face){ const fw=face.w*vw; s=Math.min(Math.max(s,W*.56/fw),s*2.6); cx=face.cx*vw; cy=face.cy*vh; }
+  let x=W/2-(vw-cx)*s, y=H*.5-cy*s; x=Math.min(0,Math.max(W-vw*s,x)); y=Math.min(0,Math.max(H-vh*s,y)); return {s,x,y}; }
 const P=(lm)=>{ const vw=video.videoWidth, vh=video.videoHeight; return [T.x+(vw-lm.x*vw)*T.s, T.y+lm.y*vh*T.s]; };
 function path(pts){ g.moveTo(pts[0][0],pts[0][1]); for(let i=1;i<pts.length;i++) g.lineTo(pts[i][0],pts[i][1]); g.closePath(); }
+function curve(pts){ g.moveTo(pts[0][0],pts[0][1]); for(let i=1;i<pts.length-1;i++){ const mx=(pts[i][0]+pts[i+1][0])/2, my=(pts[i][1]+pts[i+1][1])/2; g.quadraticCurveTo(pts[i][0],pts[i][1],mx,my); } const l=pts.at(-1); g.lineTo(l[0],l[1]); }
 function inPoly(x,y,pts){ let c=false; for(let i=0,j=pts.length-1;i<pts.length;j=i++){ const [xi,yi]=pts[i],[xj,yj]=pts[j]; if((yi>y)!==(yj>y)&&x<(xj-xi)*(y-yi)/(yj-yi)+xi) c=!c; } return c; }
 function grow(pts,k){ const cx=pts.reduce((a,p)=>a+p[0],0)/pts.length, cy=pts.reduce((a,p)=>a+p[1],0)/pts.length; return pts.map(p=>[cx+(p[0]-cx)*k,cy+(p[1]-cy)*k]); }
+const cen=pts=>[pts.reduce((a,p)=>a+p[0],0)/pts.length, pts.reduce((a,p)=>a+p[1],0)/pts.length];
 
-// regions in canvas px for the current frame
+const lo=document.createElement('canvas'), log=lo.getContext('2d');
 let R=null;
 function regions(lm){ const pt=i=>P(lm[i]), poly=ix=>ix.map(pt);
-  const eL=pt(33), eR=pt(263), mid=[(eL[0]+eR[0])/2,(eL[1]+eR[1])/2], dx=eR[0]-eL[0], dy=eR[1]-eL[1], ed=Math.hypot(dx,dy), ang=Math.atan2(dy,dx);
-  const lid=k=>{ const up=poly(EYE_UP[k]), b=pt(BROW[k]), t=pt(EYETOP[k]), ox=(b[0]-t[0])*.6, oy=(b[1]-t[1])*.6; return [...up, ...up.map(p=>[p[0]+ox,p[1]+oy]).reverse()]; };
-  // on screen (mirrored) the mesh's "L" side appears on the right; names below are mesh sides
-  return { lipsOut:poly(LIPS_OUT), lipsIn:poly(LIPS_IN), lidL:lid('L'), lidR:lid('R'), eyeL:poly(EYE_ALL.L), eyeR:poly(EYE_ALL.R),
-    cheekL:pt(CHEEK.L), cheekR:pt(CHEEK.R), cr:ed*.34, top:pt(10), chin:pt(152), mid, ed:Math.abs(ed), ang, ux:[dx/ed,dy/ed] }; }
-// face-relative coordinates so stickers stay put: origin = between the eyes, axes = eye line and its normal
+  const a=pt(263), b=pt(33);                                   // mirrored: 263 is on the screen's left
+  const mid=[(a[0]+b[0])/2,(a[1]+b[1])/2], dx=b[0]-a[0], dy=b[1]-a[1], ed=Math.hypot(dx,dy), ang=Math.atan2(dy,dx);
+  const o={ lipsOut:poly(LIPS_OUT), lipsIn:poly(LIPS_IN), mid, ed, ang, ux:[dx/ed,dy/ed], top:pt(10), fore:pt(151), brow:pt(9), noseTop:pt(6), noseTip:pt(4), lowLip:pt(17), lipMid:pt(14), bow:pt(0), cr:ed*.36 };
+  for(const k of ['L','R']){ const up=poly(EYE_UP[k]), bw=pt(BROW[k]), t=pt(EYETOP[k]), ox=(bw[0]-t[0])*.62, oy=(bw[1]-t[1])*.62;
+    o['brows'+k]=poly(BROWS[k]);
+    o['up'+k]=up; o['low'+k]=poly(EYE_LOW[k]); o['lid'+k]=[...up,...up.map(p=>[p[0]+ox,p[1]+oy]).reverse()]; o['lidDir'+k]=[ox,oy]; o['eye'+k]=[...up,...poly(EYE_LOW[k]).reverse()]; o['eyeC'+k]=cen(o['eye'+k]);
+    o['cheek'+k]=pt(CHEEK[k]); o['bone'+k]=pt(BONE[k]); o['ear'+k]=pt(EAR[k]); }
+  o.oval=poly(OVAL); return o; }
 function toFace(x,y){ const {mid,ed,ux}=R, vx=x-mid[0], vy=y-mid[1]; return [ (vx*ux[0]+vy*ux[1])/ed, (-vx*ux[1]+vy*ux[0])/ed ]; }
 function fromFace(u,v){ const {mid,ed,ux}=R; return [ mid[0]+(u*ux[0]-v*ux[1])*ed, mid[1]+(u*ux[1]+v*ux[0])*ed ]; }
+const FP=(...uv)=>{ const o=[]; for(let i=0;i<uv.length;i+=2) o.push(fromFace(uv[i]*.62,uv[i+1]*.62+.12)); return o; };   // face-paint layout, scaled to sit inside the face
 
 // ---------- drawing ----------
 function star(x,y,r,c,rot=0){ g.save(); g.translate(x,y); g.rotate(rot); g.fillStyle=c; g.beginPath(); for(let i=0;i<8;i++){ const a=i*Math.PI/4, q=i%2?r*.38:r; g.lineTo(Math.cos(a)*q,Math.sin(a)*q); } g.closePath(); g.fill(); g.restore(); }
 function heart(x,y,s,c){ g.save(); g.translate(x,y); g.scale(s,s); g.fillStyle=c; g.beginPath(); g.moveTo(0,6); g.bezierCurveTo(-14,-4,-8,-16,0,-8); g.bezierCurveTo(8,-16,14,-4,0,6); g.fill(); g.restore(); }
-function drawMakeup(){ const r=R;
-  // blush: soft radial tint
-  if(look.cheekC) for(const k of ['L','R']){ const a=look['cheek'+k].a; if(a<=0) continue; const [x,y]=r['cheek'+k]; const gr=g.createRadialGradient(x,y,0,x,y,r.cr);
-    gr.addColorStop(0,look.cheekC); gr.addColorStop(1,look.cheekC+'00'); g.save(); g.globalAlpha=.5*a; g.globalCompositeOperation='multiply'; g.fillStyle=gr; g.beginPath(); g.arc(x,y,r.cr,0,7); g.fill();
-    g.globalCompositeOperation='source-over'; g.globalAlpha=.16*a; g.fill(); g.restore(); }
-  // eye colour: soft, blurred on the lid
-  if(look.lidC) for(const k of ['L','R']){ const a=look['lid'+k].a; if(a<=0) continue; g.save(); g.filter=`blur(${Math.max(1,r.ed*.035)}px)`; g.globalAlpha=.55*a; g.globalCompositeOperation='multiply'; g.fillStyle=look.lidC;
-    g.beginPath(); path(r['lid'+k]); g.fill(); g.globalCompositeOperation='screen'; g.globalAlpha=.12*a; g.fill(); g.restore(); }
-  // lipstick: tint the lips but not the open mouth
-  if(look.lips.c&&look.lips.a>0){ g.save(); g.filter=`blur(${Math.max(.5,r.ed*.012)}px)`; g.fillStyle=look.lips.c; g.beginPath(); path(r.lipsOut); path(r.lipsIn);
-    g.globalCompositeOperation='multiply'; g.globalAlpha=.62*look.lips.a; g.fill('evenodd'); g.globalCompositeOperation='soft-light'; g.globalAlpha=.5*look.lips.a; g.fill('evenodd'); g.restore(); }
-  // sparkles stuck to the face
-  const tw=performance.now()/300; look.stars.forEach((s,i)=>{ const [x,y]=fromFace(s.u,s.v); star(x,y,r.ed*.085*(1+.15*Math.sin(tw+i)),s.c,r.ang); });
-  // crown sits on her head and tilts with it
-  if(look.crown){ const [x,y]=r.top, w=r.ed*1.25, h=w*.55; g.save(); g.translate(x,y-r.ed*.42); g.rotate(r.ang); g.fillStyle=look.crown; g.strokeStyle='#2b1b4a'; g.lineWidth=Math.max(2,r.ed*.03); g.lineJoin='round';
-    g.beginPath(); g.moveTo(-w/2,0); g.lineTo(-w/2-w*.04,-h*.75); g.lineTo(-w/4,-h*.35); g.lineTo(0,-h); g.lineTo(w/4,-h*.35); g.lineTo(w/2+w*.04,-h*.75); g.lineTo(w/2,0); g.closePath(); g.fill(); g.stroke();
-    g.fillStyle='#ff5fa2'; g.beginPath(); g.arc(0,-h*.3,w*.06,0,7); g.fill(); g.restore(); }
+function sticker(kind,x,y,r,rot){ g.save(); g.translate(x,y); g.rotate(rot);
+  if(kind==='heart'){ heart(0,r*.3,r/10,'#ff5fa2'); }
+  if(kind==='flower'){ g.fillStyle='#ff8fc8'; for(let i=0;i<5;i++){ const a=i*Math.PI*2/5; g.beginPath(); g.arc(Math.cos(a)*r*.55,Math.sin(a)*r*.55,r*.42,0,7); g.fill(); } g.fillStyle='#ffd23f'; g.beginPath(); g.arc(0,0,r*.36,0,7); g.fill(); }
+  if(kind==='butterfly'){ g.fillStyle='#b56cf0'; for(const sx of [-1,1]){ g.beginPath(); g.ellipse(sx*r*.55,-r*.25,r*.5,r*.62,sx*.5,0,7); g.fill(); g.beginPath(); g.ellipse(sx*r*.42,r*.45,r*.34,r*.4,-sx*.4,0,7); g.fill(); } g.fillStyle='#2b1b4a'; g.beginPath(); g.ellipse(0,0,r*.1,r*.6,0,0,7); g.fill(); }
+  if(kind==='moon'){ g.fillStyle='#ffe08a'; g.beginPath(); g.arc(0,0,r*.8,.6,5.6); g.quadraticCurveTo(-r*.1,0,Math.cos(.6)*r*.8,Math.sin(.6)*r*.8); g.fill(); }
+  g.restore(); }
+function drawMakeup(){ const r=R, ed=r.ed, c=id=>look.col[id]||TOOLS.find(t=>t.id===id).v[0];
+  if(A('base')>0){ const a=A('base'); g.save(); g.beginPath(); path(r.oval); for(const k of ['L','R']) path(grow(r['eye'+k],1.5)); path(grow(r.lipsOut,1.1)); for(const k of ['L','R']) path(grow(r['brows'+k],1.5)); g.clip('evenodd');
+    lo.width=Math.max(8,Math.round(W/6)); lo.height=Math.max(8,Math.round(H/6)); log.imageSmoothingEnabled=true; log.drawImage(cv,0,0,cv.width,cv.height,0,0,lo.width,lo.height);   // cheap blur: shrink then stretch
+    g.imageSmoothingEnabled=true; g.imageSmoothingQuality='high'; g.globalAlpha=.5*a; g.drawImage(lo,0,0,lo.width,lo.height,0,0,W,H);
+    g.globalCompositeOperation='soft-light'; g.globalAlpha=.22*a; g.fillStyle='#ffe2c8'; g.fillRect(r.mid[0]-ed*3,r.mid[1]-ed*3,ed*6,ed*6); g.restore(); }
+  // brows: fuller and defined
+  for(const k of ['L','R']){ const a=A('brow'+k); if(a<=0) continue; g.save(); g.strokeStyle=c('brow'); g.lineCap='round'; g.lineJoin='round'; g.globalCompositeOperation='multiply'; g.filter=`blur(${ed*.012}px)`; g.globalAlpha=.6*a; g.lineWidth=ed*.085; g.beginPath(); curve(r['brows'+k]); g.stroke(); g.restore(); }
+  // highlighter: soft light on nose bridge, cheekbones and cupid's bow
+  if(A('glow')>0){ g.save(); g.globalCompositeOperation='soft-light'; g.filter=`blur(${ed*.06}px)`; g.fillStyle=c('glow'); g.globalAlpha=.85*A('glow');
+    const nb=[(r.noseTop[0]+r.noseTip[0])/2,(r.noseTop[1]+r.noseTip[1])/2]; g.beginPath(); g.ellipse(nb[0],nb[1],ed*.07,ed*.3,r.ang,0,7); g.fill();
+    for(const k of ['L','R']){ const p=r['bone'+k]; g.beginPath(); g.ellipse(p[0],p[1],ed*.26,ed*.11,r.ang+(k==='L'?-.5:.5),0,7); g.fill(); }
+    g.beginPath(); g.arc(r.bow[0],r.bow[1]-ed*.04,ed*.06,0,7); g.fill(); g.globalCompositeOperation='screen'; g.globalAlpha=.18*A('glow'); g.beginPath(); g.ellipse(nb[0],nb[1],ed*.05,ed*.26,r.ang,0,7); g.fill(); g.restore(); }
+  // face paint (drawn under makeup)
+  if(look.paint) drawPaint(look.paint);
+  // blush
+  for(const k of ['L','R']){ const a=A('cheek'+k); if(a<=0) continue; const [x,y]=r['cheek'+k], col=c('cheeks'), gr=g.createRadialGradient(x,y,0,x,y,r.cr);
+    gr.addColorStop(0,col); gr.addColorStop(.55,col+'88'); gr.addColorStop(1,col+'00'); g.save(); g.fillStyle=gr; g.globalCompositeOperation='multiply'; g.globalAlpha=.55*a; g.beginPath(); g.ellipse(x,y,r.cr,r.cr*.8,r.ang,0,7); g.fill();
+    g.globalCompositeOperation='soft-light'; g.globalAlpha=.5*a; g.fill(); g.restore(); }
+  // eye colour: strongest at the lash line, fading toward the brow
+  for(const k of ['L','R']){ const a=A('lid'+k); if(a<=0) continue; const t=r['up'+k][4], d=r['lidDir'+k], col=c('lids'), gr=g.createLinearGradient(t[0],t[1],t[0]+d[0],t[1]+d[1]);
+    gr.addColorStop(0,col); gr.addColorStop(.6,col+'aa'); gr.addColorStop(1,col+'00'); g.save(); g.filter=`blur(${Math.max(1,ed*.03)}px)`; g.fillStyle=gr; g.beginPath(); path(grow(r['lid'+k],1.06));
+    g.globalCompositeOperation='multiply'; g.globalAlpha=.7*a; g.fill(); g.globalCompositeOperation='screen'; g.globalAlpha=.16*a; g.fill(); g.restore(); }
+  // kajal / eyeliner with a little wing
+  for(const k of ['L','R']){ const a=A('liner'+k); if(a<=0) continue; const up=r['up'+k], low=r['low'+k], col=c('liner'); g.save(); g.strokeStyle=col; g.lineCap='round'; g.lineJoin='round'; g.globalAlpha=.9*a;
+    const o=up[0], n=up[1], wx=o[0]+(o[0]-n[0])*1.6, wy=o[1]+(o[1]-n[1])*1.6-ed*.035; g.lineWidth=ed*.03; g.beginPath(); curve([[wx,wy],...up]); g.stroke();
+    g.globalAlpha=.55*a; g.lineWidth=ed*.018; g.beginPath(); curve(low.slice(0,7)); g.stroke(); g.restore(); }
+  // mascara: lashes fan out from the upper lid
+  for(const k of ['L','R']){ const a=A('lash'+k); if(a<=0) continue; const up=r['up'+k], cc=r['eyeC'+k]; g.save(); g.strokeStyle=c('lash'); g.lineCap='round'; g.lineWidth=ed*.011; g.globalAlpha=.85;
+    for(let i=0;i<up.length-1;i++) for(const f of [.25,.75]){ const p=[up[i][0]+(up[i+1][0]-up[i][0])*f, up[i][1]+(up[i+1][1]-up[i][1])*f]; let dx=p[0]-cc[0], dy=p[1]-cc[1]-ed*.08; const l=Math.hypot(dx,dy)||1, len=ed*(.065-.006*i)*a;
+      g.beginPath(); g.moveTo(p[0],p[1]); g.quadraticCurveTo(p[0]+dx/l*len*.6,p[1]+dy/l*len*.5,p[0]+dx/l*len+(o=>o)(0),p[1]+dy/l*len-len*.25); g.stroke(); } g.restore(); }
+  // lipstick, then gloss shine
+  if(A('lips')>0){ g.save(); g.filter=`blur(${Math.max(.5,ed*.012)}px)`; g.fillStyle=c('lips'); g.beginPath(); path(r.lipsOut); path(r.lipsIn);
+    g.globalCompositeOperation='multiply'; g.globalAlpha=.66*A('lips'); g.fill('evenodd'); g.globalCompositeOperation='soft-light'; g.globalAlpha=.55*A('lips'); g.fill('evenodd'); g.restore(); }
+  if(A('gloss')>0){ const a=A('gloss'), p=[(r.lowLip[0]+r.lipMid[0])/2,(r.lowLip[1]+r.lipMid[1])/2]; g.save(); g.beginPath(); path(r.lipsOut); path(r.lipsIn); g.clip('evenodd');
+    g.fillStyle=c('gloss'); g.globalCompositeOperation='soft-light'; g.globalAlpha=.45*a; g.fillRect(p[0]-ed,p[1]-ed,ed*2,ed*2);
+    g.globalCompositeOperation='screen'; g.filter=`blur(${ed*.02}px)`; g.fillStyle='#fff'; g.globalAlpha=.6*a; g.beginPath(); g.ellipse(p[0]+ed*.03,p[1]-ed*.01,ed*.13,ed*.03,r.ang,0,7); g.fill();
+    g.globalAlpha=.4*a; g.beginPath(); g.ellipse(r.bow[0]+ed*.05,r.bow[1]+ed*.045,ed*.05,ed*.015,r.ang,0,7); g.fill(); g.restore(); }
+  // bindi
+  if(look.bindi){ const p=[r.brow[0]*.7+r.fore[0]*.3, r.brow[1]*.7+r.fore[1]*.3], col=look.bindi, s=ed*.075; g.save(); g.translate(p[0],p[1]); g.rotate(r.ang);
+    if(col==='#7a1030'){ g.fillStyle=col; g.beginPath(); g.moveTo(0,-s*2); g.bezierCurveTo(s*1.3,-s*.2,s,s*1.1,0,s*1.1); g.bezierCurveTo(-s,s*1.1,-s*1.3,-s*.2,0,-s*2); g.fill(); }
+    else if(col==='#c9a227'){ g.fillStyle=col; g.beginPath(); g.arc(0,0,s*1.25,0,7); g.fill(); g.fillStyle='#d6263c'; g.beginPath(); g.arc(0,0,s*.75,0,7); g.fill(); g.fillStyle='#fff'; g.globalAlpha=.7; g.beginPath(); g.arc(-s*.25,-s*.25,s*.2,0,7); g.fill(); }
+    else { g.fillStyle=col; g.beginPath(); g.arc(0,0,s,0,7); g.fill(); g.fillStyle='#fff'; g.globalAlpha=.35; g.beginPath(); g.arc(-s*.3,-s*.3,s*.25,0,7); g.fill(); } g.restore(); }
+  // maang tikka: chain down the parting, pendant on the forehead
+  if(look.tikka){ const a=r.top, b=[r.fore[0]*.75+r.top[0]*.25, r.fore[1]*.75+r.top[1]*.25], s=ed*.11; g.save(); g.strokeStyle='#c9a227'; g.lineWidth=ed*.025; g.setLineDash([ed*.03,ed*.02]); g.beginPath(); g.moveTo(a[0],a[1]-ed*.25); g.lineTo(b[0],b[1]-s); g.stroke(); g.setLineDash([]);
+    g.translate(b[0],b[1]); g.rotate(r.ang); g.fillStyle='#c9a227'; g.beginPath(); g.arc(0,0,s,0,7); g.fill(); g.fillStyle=look.tikka==='#c9a227'?'#d6263c':look.tikka; g.beginPath(); g.arc(0,0,s*.55,0,7); g.fill();
+    g.fillStyle='#c9a227'; for(const dx of [-.7,0,.7]){ g.beginPath(); g.arc(dx*s,s*1.25+(dx?0:s*.2),s*.22,0,7); g.fill(); } g.restore(); }
+  // earrings (jhumka) hanging from the ear lobes
+  if(look.ear) for(const k of ['L','R']){ const p=r['ear'+k], out=k==='L'?1:-1, s=ed*.1, sway=Math.sin(performance.now()/350+(k==='L'?0:1))*.12; g.save(); g.translate(p[0]+out*r.ux[0]*ed*.06,p[1]+ed*.02); g.rotate(r.ang+sway);
+    g.fillStyle='#c9a227'; g.beginPath(); g.arc(0,0,s*.4,0,7); g.fill(); g.beginPath(); g.arc(0,s*1.5,s,Math.PI,0); g.closePath(); g.fill(); g.fillStyle=look.ear==='#c9a227'?'#d6263c':look.ear; for(const dx of [-.7,0,.7]){ g.beginPath(); g.arc(dx*s,s*1.75,s*.26,0,7); g.fill(); } g.restore(); }
+  // sparkles and stickers stuck to the face
+  const tw=performance.now()/300; look.stars.forEach((s,i)=>{ const [x,y]=fromFace(s.u,s.v); star(x,y,ed*.085*(1+.15*Math.sin(tw+i)),s.c,r.ang); });
+  look.sticks.forEach(s=>{ const [x,y]=fromFace(s.u,s.v); sticker(s.k,x,y,ed*.13,r.ang); });
+  // funny glasses
+  if(look.glass){ const k=look.glass, col=VSW[k]; g.save(); g.lineWidth=ed*.03; g.strokeStyle='#2b1b4a'; g.lineJoin='round';
+    for(const e of ['L','R']){ const p=r['eyeC'+e], s=ed*.3; g.save(); g.translate(p[0],p[1]); g.rotate(r.ang); g.fillStyle=col; g.globalAlpha=.55; g.beginPath();
+      if(k==='hearts'){ g.moveTo(0,s*.9); g.bezierCurveTo(-s*1.7,-s*.2,-s*.9,-s*1.5,0,-s*.5); g.bezierCurveTo(s*.9,-s*1.5,s*1.7,-s*.2,0,s*.9); }
+      else if(k==='stars'){ for(let i=0;i<10;i++){ const a=i*Math.PI/5-Math.PI/2, q=i%2?s*.55:s*1.15; g.lineTo(Math.cos(a)*q,Math.sin(a)*q); } g.closePath(); }
+      else g.arc(0,0,s,0,7);
+      g.fill(); g.globalAlpha=1; g.stroke(); g.restore(); }
+    g.beginPath(); g.moveTo(r.eyeCL[0]+(r.eyeCR[0]-r.eyeCL[0])*.3,r.eyeCL[1]+(r.eyeCR[1]-r.eyeCL[1])*.3); g.lineTo(r.eyeCL[0]+(r.eyeCR[0]-r.eyeCL[0])*.7,r.eyeCL[1]+(r.eyeCR[1]-r.eyeCL[1])*.7); g.stroke(); g.restore(); }
+  // things on her head
+  if(look.crown){ const [x,y]=r.top, w=ed*1.0, h=w*.5, k=look.crown; g.save(); g.translate(x,y-ed*.3); g.rotate(r.ang); g.lineJoin='round'; g.strokeStyle='#8a6a10'; g.lineWidth=Math.max(1.5,ed*.018);
+    if(k==='crown'){ g.fillStyle='#ffd23f'; g.beginPath(); g.moveTo(-w/2,0); g.lineTo(-w/2-w*.04,-h*.75); g.lineTo(-w/4,-h*.35); g.lineTo(0,-h); g.lineTo(w/4,-h*.35); g.lineTo(w/2+w*.04,-h*.75); g.lineTo(w/2,0); g.closePath(); g.fill(); g.stroke(); g.fillStyle='#ff5fa2'; g.beginPath(); g.arc(0,-h*.3,w*.06,0,7); g.fill(); }
+    if(k==='tiara'){ g.strokeStyle='#e8e8f5'; g.lineWidth=ed*.05; g.beginPath(); g.moveTo(-w/2,ed*.1); g.quadraticCurveTo(0,-h*.4,w/2,ed*.1); g.stroke(); g.fillStyle='#e8e8f5'; for(const [dx,hh] of [[-.3,.45],[0,.8],[.3,.45]]){ g.beginPath(); g.moveTo(dx*w-w*.07,-h*.12); g.lineTo(dx*w,-h*hh); g.lineTo(dx*w+w*.07,-h*.12); g.closePath(); g.fill(); } g.fillStyle='#5cc8ff'; g.beginPath(); g.arc(0,-h*.35,w*.045,0,7); g.fill(); }
+    if(k==='flowers'){ const cols=['#ff8fc8','#ffd23f','#ffffff','#ff9b54','#ff8fc8','#ffd23f','#ffffff']; for(let i=0;i<7;i++){ const u=(i-3)/3, fx=u*w*.55, fy=ed*.12-(1-u*u)*h*.45; g.fillStyle=cols[i]; for(let j=0;j<5;j++){ const a=j*Math.PI*2/5; g.beginPath(); g.arc(fx+Math.cos(a)*ed*.07,fy+Math.sin(a)*ed*.07,ed*.065,0,7); g.fill(); } g.fillStyle='#c9772a'; g.beginPath(); g.arc(fx,fy,ed*.045,0,7); g.fill(); } }
+    if(k==='cat'){ for(const sx of [-1,1]){ g.fillStyle='#3a2a2a'; g.beginPath(); g.moveTo(sx*w*.52,ed*.25); g.lineTo(sx*w*.42,-h*.9); g.lineTo(sx*w*.14,-h*.05); g.closePath(); g.fill(); g.fillStyle='#ff9fc4'; g.beginPath(); g.moveTo(sx*w*.44,ed*.08); g.lineTo(sx*w*.39,-h*.55); g.lineTo(sx*w*.24,-h*.02); g.closePath(); g.fill(); } }
+    g.restore(); }
 }
-function drawGuide(t){ if(finished||stepBusy) return; const id=STEPS[step].id, r=R; g.save(); g.setLineDash([r.ed*.09,r.ed*.07]); g.lineDashOffset=-t/40; g.lineWidth=Math.max(2.5,r.ed*.035); g.strokeStyle='rgba(255,255,255,'+(.65+.3*Math.sin(t/250))+')'; g.lineJoin='round';
-  g.beginPath();
-  if(id==='lips') path(grow(r.lipsOut,1.12));
-  if(id==='cheeks'){ for(const k of ['L','R']) if(look['cheek'+k].a<1){ const [x,y]=r['cheek'+k]; g.moveTo(x+r.cr*.8,y); g.arc(x,y,r.cr*.8,0,7); } }
-  if(id==='lids'){ for(const k of ['L','R']) if(look['lid'+k].a<1) path(grow(r['lid'+k],1.1)); }
-  if(id==='crown'){ const [x,y]=r.top; g.moveTo(x+r.ed*.5,y-r.ed*.45); g.arc(x,y-r.ed*.45,r.ed*.5,0,7); }
-  g.stroke(); g.restore();
-  // helping hand after a pause
-  if(performance.now()-lastTouch>3500){ let p=null;
-    if(id==='lips') p=r.lipsOut[10]; if(id==='cheeks') p=look.cheekL.a<1?r.cheekL:r.cheekR; if(id==='lids') p=(look.lidL.a<1?r.lidL:r.lidR)[13];
-    if(id==='sparkle') p=fromFace([-.6,.6,0,-.6,.6,0].at(look.stars.length%6),[.7,.7,-.6,1.3,1.3,1.8].at(look.stars.length%6)); if(id==='crown') p=[r.top[0],r.top[1]-r.ed*.4];
-    if(p){ const wob=Math.sin(t/160)*r.ed*.12, s=r.ed/150; g.save(); g.translate(p[0]+wob,p[1]+r.ed*.1); g.scale(s,s); g.fillStyle='#ffe0cc'; g.strokeStyle='#2b1b4a'; g.lineWidth=3; g.lineJoin='round';
-      g.beginPath(); g.moveTo(0,0); g.bezierCurveTo(-5,-20,12,-22,14,-7); g.lineTo(16,-28); g.bezierCurveTo(17,-38,30,-38,30,-28); g.lineTo(30,-7); g.lineTo(35,-22); g.bezierCurveTo(37,-31,49,-29,47,-19); g.lineTo(43,8); g.bezierCurveTo(41,28,29,38,14,38); g.bezierCurveTo(4,38,-2,30,0,0); g.closePath(); g.fill(); g.stroke(); g.restore(); } }
-}
+function drawPaint(k){ const r=R, ed=r.ed*.62, nose=r.noseTip; g.save(); g.lineCap='round'; g.lineJoin='round';
+  const whisk=()=>{ g.strokeStyle='#2b1b4a'; g.lineWidth=ed*.02; for(const sx of [-1,1]) for(const dv of [-.12,0,.12]){ const [a,b]=FP(sx*.38,.95+dv*.4,sx*1.05,.9+dv*1.6); g.beginPath(); g.moveTo(a[0],a[1]); g.lineTo(b[0],b[1]); g.stroke(); } };
+  if(k==='tiger'){ g.globalCompositeOperation='multiply'; g.fillStyle='#ff9b54'; g.globalAlpha=.45; g.filter=`blur(${ed*.05}px)`; for(const sx of [-1,1]){ const [p]=FP(sx*.75,.75); g.beginPath(); g.ellipse(p[0],p[1],ed*.4,ed*.3,r.ang,0,7); g.fill(); } g.filter='none'; g.globalCompositeOperation='source-over'; g.globalAlpha=.9;
+    g.strokeStyle='#2b1b4a'; g.lineWidth=ed*.06; for(const sx of [-1,1]) for(const [u1,v1,u2,v2] of [[1.15,.45,.72,.6],[1.15,.75,.75,.82],[1.05,1.05,.72,1.02],[.5,-.95,.3,-.55],[.9,-.75,.75,-.45]]){ const [a,b]=FP(sx*u1,v1,sx*u2,v2); g.beginPath(); g.moveTo(a[0],a[1]); g.lineTo(b[0],b[1]); g.stroke(); }
+    const [f1,f2]=FP(0,-1.05,0,-.6); g.beginPath(); g.moveTo(f1[0],f1[1]); g.lineTo(f2[0],f2[1]); g.stroke(); g.fillStyle='#2b1b4a'; g.beginPath(); g.ellipse(nose[0],nose[1],ed*.11,ed*.075,r.ang,0,7); g.fill(); whisk(); }
+  if(k==='cat'){ g.globalAlpha=.9; g.fillStyle='#ff8fa8'; g.beginPath(); g.ellipse(nose[0],nose[1],ed*.1,ed*.07,r.ang,0,7); g.fill(); whisk(); g.fillStyle='#2b1b4a'; for(const sx of [-1,1]) for(const [u,v] of [[.3,1.0],[.42,.9],[.42,1.08]]){ const [p]=FP(sx*u,v); g.beginPath(); g.arc(p[0],p[1],ed*.018,0,7); g.fill(); } }
+  if(k==='butterfly'){ g.globalAlpha=.5; for(const sx of [-1,1]){ const [a,b]=FP(sx*.85,-.15,sx*.75,.55); g.fillStyle='#b56cf0'; g.beginPath(); g.ellipse(a[0],a[1],ed*.5,ed*.36,r.ang-sx*.35,0,7); g.fill(); g.fillStyle='#ff8fc8'; g.beginPath(); g.ellipse(b[0],b[1],ed*.34,ed*.26,r.ang+sx*.4,0,7); g.fill();
+      g.fillStyle='#fff'; for(const [u,v] of [[1.05,-.3],[.9,.6]]){ const [p]=FP(sx*u,v); g.beginPath(); g.arc(p[0],p[1],ed*.045,0,7); g.fill(); } }
+    g.globalAlpha=.95; g.strokeStyle='#2b1b4a'; g.lineWidth=ed*.03; for(const sx of [-1,1]){ const [a,b]=FP(sx*.03,-.5,sx*.3,-1.0); g.beginPath(); g.moveTo(a[0],a[1]); g.quadraticCurveTo(a[0],b[1],b[0],b[1]); g.stroke(); } }
+  if(k==='rainbow'){ const cols=['#ff5f5f','#ffb347','#ffe45c','#7ad67a','#5cc8ff','#b56cf0'], [c0]=FP(-.55,.25); g.globalAlpha=.8; g.lineWidth=ed*.07; g.lineCap='butt'; cols.forEach((cc,i)=>{ g.strokeStyle=cc; g.beginPath(); g.arc(c0[0],c0[1],ed*(1.25-i*.075),r.ang+Math.PI*1.05,r.ang+Math.PI*1.75); g.stroke(); });
+    g.fillStyle='#fff'; g.globalAlpha=.9; for(const [u,v] of [[-1.25,.3],[.15,-.85]]){ const [p]=FP(u,v); for(const dx of [-1,0,1]){ g.beginPath(); g.arc(p[0]+dx*ed*.1,p[1]-(dx?0:ed*.05),ed*.1,0,7); g.fill(); } } }
+  g.restore(); }
+function guidePts(){ const r=R, id=tool.id; if(id==='base') return [grow(r.oval,.97)]; if(id==='brow') return ['L','R'].filter(k=>A('brow'+k)<1).map(k=>{ const b=r['brows'+k], h=r.ed*.09; return [...b.map(p=>[p[0],p[1]-h]),...b.map(p=>[p[0],p[1]+h]).reverse()]; }); if(id==='lips'||id==='gloss') return [grow(r.lipsOut,1.12)];
+  if(id==='lids') return ['L','R'].filter(k=>A('lid'+k)<1).map(k=>grow(r['lid'+k],1.1));
+  if(id==='liner'||id==='lash'||id==='glass') return ['L','R'].filter(k=>id==='glass'||A((id==='liner'?'liner':'lash')+k)<1).map(k=>grow(r['eye'+k],1.5)); return []; }
+function guideCircles(){ const r=R, id=tool.id, ed=r.ed; if(id==='cheeks') return ['L','R'].filter(k=>A('cheek'+k)<1).map(k=>[...r['cheek'+k],r.cr*.8]);
+  if(id==='glow') return [[(r.noseTop[0]+r.noseTip[0])/2,(r.noseTop[1]+r.noseTip[1])/2,ed*.22],[...r.boneL,ed*.22],[...r.boneR,ed*.22]];
+  if(id==='bindi') return [[r.brow[0],r.brow[1]-ed*.1,ed*.2]]; if(id==='tikka'||id==='crown') return [[r.top[0],r.top[1]-ed*.3,ed*.45]];
+  if(id==='ear') return [[...r.earL,ed*.22],[...r.earR,ed*.22]]; return []; }
+function drawGuide(t){ if(stepBusy||done.has(tool.id)) return; const r=R; g.save(); g.setLineDash([r.ed*.09,r.ed*.07]); g.lineDashOffset=-t/40; g.lineWidth=Math.max(2.5,r.ed*.03); g.strokeStyle='rgba(255,255,255,'+(.6+.3*Math.sin(t/250))+')'; g.lineJoin='round';
+  g.beginPath(); for(const p of guidePts()) path(p); for(const [x,y,rad] of guideCircles()){ g.moveTo(x+rad,y); g.arc(x,y,rad,0,7); } g.stroke(); g.restore();
+  if(performance.now()-lastTouch>3500){ const gp=guidePts()[0], gc=guideCircles()[0]; let p=gp?cen(gp):gc?[gc[0],gc[1]]:fromFace([-.6,.6,0,-.6,.6].at((look.stars.length+look.sticks.length)%5),[.7,.7,-.6,1.3,1.3].at((look.stars.length+look.sticks.length)%5));
+    const wob=Math.sin(t/160)*r.ed*.12, s=r.ed/150; g.save(); g.translate(p[0]+wob,p[1]+r.ed*.1); g.scale(s,s); g.fillStyle='#ffe0cc'; g.strokeStyle='#2b1b4a'; g.lineWidth=3; g.lineJoin='round';
+    g.beginPath(); g.moveTo(0,0); g.bezierCurveTo(-5,-20,12,-22,14,-7); g.lineTo(16,-28); g.bezierCurveTo(17,-38,30,-38,30,-28); g.lineTo(30,-7); g.lineTo(35,-22); g.bezierCurveTo(37,-31,49,-29,47,-19); g.lineTo(43,8); g.bezierCurveTo(41,28,29,38,14,38); g.bezierCurveTo(4,38,-2,30,0,0); g.closePath(); g.fill(); g.stroke(); g.restore(); } }
 function burst(n){ for(let i=0;i<n;i++) particles.push({ x:W*(.1+Math.random()*.8), y:H*(.2+Math.random()*.5), vx:(Math.random()-.5)*60, vy:-40-Math.random()*60, life:1.4, kind:i%3?'star':'heart', c:['#ffd54a','#ff8fc8','#9fe3ff','#c9a6ff'][i%4] }); }
 function drawParticles(dt){ particles=particles.filter(p=>(p.life-=dt)>0); for(const p of particles){ p.x+=p.vx*dt; p.y+=p.vy*dt; g.globalAlpha=Math.min(1,p.life); if(p.kind==='star') star(p.x,p.y,9,p.c,p.life*3); else heart(p.x,p.y,1,'#ff6fa8'); } g.globalAlpha=1; }
 
-// ---------- touch: rub to apply ----------
+// ---------- touch: rub or tap to apply ----------
 let down=false, lastXY=null, lastDab=0;
 function xy(e){ const r=cv.getBoundingClientRect(); return [e.clientX-r.left,e.clientY-r.top]; }
-function rub(x,y,dist){ if(!R||finished||stepBusy) return; const id=STEPS[step].id, r=R, gain=dist/(r.ed*3.5);   // about five strokes across fills a region
-  let hit=false;
-  if(id==='lips'&&inPoly(x,y,grow(r.lipsOut,1.5))){ look.lips.c=color; look.lips.a=Math.min(1,look.lips.a+gain); hit=true; }
-  if(id==='cheeks') for(const k of ['L','R']){ const [cx,cy]=r['cheek'+k]; if(Math.hypot(x-cx,y-cy)<r.cr*1.15){ look.cheekC=color; look['cheek'+k].a=Math.min(1,look['cheek'+k].a+gain*1.3); hit=true; } }
-  if(id==='lids') for(const k of ['L','R']){ if(inPoly(x,y,grow(r['lid'+k],1.7))||inPoly(x,y,grow(r['eye'+k],1.3))){ look.lidC=color; look['lid'+k].a=Math.min(1,look['lid'+k].a+gain*1.5); hit=true; } }
-  if(hit){ const now=performance.now(); if(now-lastDab>90){ SFX.dab(); lastDab=now; try{ navigator.vibrate&&navigator.vibrate(6); }catch(e){} } renderUI(); if(progress()>=1) stepDone(); }
-}
-cv.addEventListener('pointerdown',e=>{ ac(); lastTouch=performance.now(); if(!R||finished||stepBusy) return; const [x,y]=xy(e); down=true; lastXY=[x,y]; cv.setPointerCapture(e.pointerId);
-  const id=STEPS[step].id, r=R;
-  if(id==='sparkle'){ const [u,v]=toFace(x,y); if(Math.abs(u)<1.15&&v>-1.2&&v<2.1){ look.stars.push({u,v,c:color}); SFX.sparkle(); renderUI(); if(look.stars.length>=6) stepDone(); } return; }
-  if(id==='crown'){ const [u,v]=toFace(x,y); if(Math.abs(u)<1.5&&v<.2){ look.crown=color; SFX.sparkle(); renderUI(); stepDone(); } return; }
-  rub(x,y,r.ed*.35); });
+const add=(k,v)=>{ look.amt[k]=Math.min(1,A(k)+v); };
+function rub(x,y,dist){ if(!R||stepBusy||tool.kind!=='rub') return; const id=tool.id, r=R, gain=dist/(r.ed*3.2); let hit=false; look.col[id]=variant;
+  const near=(p,rad)=>Math.hypot(x-p[0],y-p[1])<rad;
+  if((id==='lips'||id==='gloss')&&inPoly(x,y,grow(r.lipsOut,1.5))){ add(id,gain); hit=true; }
+  if(id==='cheeks') for(const k of ['L','R']) if(near(r['cheek'+k],r.cr*1.15)){ add('cheek'+k,gain*1.3); hit=true; }
+  if(id==='lids') for(const k of ['L','R']) if(inPoly(x,y,grow(r['lid'+k],1.7))||inPoly(x,y,grow(r['eye'+k],1.3))){ add('lid'+k,gain*1.5); hit=true; }
+  if(id==='liner'||id==='lash') for(const k of ['L','R']) if(inPoly(x,y,grow(r['eye'+k],2))){ add((id==='liner'?'liner':'lash')+k,gain*1.6); hit=true; }
+  if(id==='base'&&inPoly(x,y,r.oval)){ add('base',gain*.45); hit=true; }
+  if(id==='brow') for(const k of ['L','R']) if(inPoly(x,y,grow(r['lid'+k],2.2))&&y<r['eyeC'+k][1]){ add('brow'+k,gain*1.6); hit=true; }
+  if(id==='glow'&&(near(r.boneL,r.ed*.4)||near(r.boneR,r.ed*.4)||near([(r.noseTop[0]+r.noseTip[0])/2,(r.noseTop[1]+r.noseTip[1])/2],r.ed*.4))){ add('glow',gain*.8); hit=true; }
+  if(hit){ const now=performance.now(); if(now-lastDab>130){ (RUBSND[id]||SFX.dab)(); lastDab=now; try{ navigator.vibrate&&navigator.vibrate(6); }catch(e){} } $('barfill').style.width=Math.round(progress()*100)+'%'; if(progress()>=1) toolDone(); } }
+cv.addEventListener('pointerdown',e=>{ ac(); lastTouch=performance.now(); if(!R||stepBusy) return; const [x,y]=xy(e); down=true; lastXY=[x,y]; cv.setPointerCapture(e.pointerId);
+  if(tool.kind==='rub'){ rub(x,y,R.ed*.35); return; }
+  const id=tool.id, [u,v]=toFace(x,y), onFace=Math.abs(u)<1.2&&v>-1.3&&v<2.1; if(!(Math.abs(u)<1.8&&v>-2.4&&v<2.6)) return;
+  if(id==='stars'){ if(!onFace) return; look.stars.push({u,v,c:variant}); } else if(id==='stick'){ if(!onFace) return; look.sticks.push({u,v,k:variant}); } else look[id]=variant;
+  SFX.sparkle(); $('barfill').style.width=Math.round(progress()*100)+'%'; if(progress()>=1) toolDone(); });
 cv.addEventListener('pointermove',e=>{ if(!down) return; lastTouch=performance.now(); const [x,y]=xy(e); rub(x,y,Math.hypot(x-lastXY[0],y-lastXY[1])); lastXY=[x,y]; });
 cv.addEventListener('pointerup',()=>{ down=false; });
 
 // ---------- the loop ----------
-let landmarker=null, lastVideoT=-1, lastT=performance.now(), noFace=0, smileCool=0, nagged=0;
+let landmarker=null, lastVideoT=-1, lastT=performance.now(), noFace=0, smileCool=0, nagged=0, smooth=null;
 function frame(t){ requestAnimationFrame(frame); const dt=Math.min(.05,(t-lastT)/1000); lastT=t; if(!video.videoWidth||!W) return;
   if(landmarker&&video.currentTime!==lastVideoT){ lastVideoT=video.currentTime; let res=null; try{ res=landmarker.detectForVideo(video,t); }catch(e){}
     const lm=res&&res.faceLandmarks&&res.faceLandmarks[0];
-    if(lm){ noFace=0; let x0=1,x1=0,y0=1,y1=0; for(const p of lm){ x0=Math.min(x0,p.x); x1=Math.max(x1,p.x); y0=Math.min(y0,p.y); y1=Math.max(y1,p.y); }
-      face={ lm, w:x1-x0, cx:(x0+x1)/2, cy:(y0+y1)/2 }; blend={}; const bs=res.faceBlendshapes&&res.faceBlendshapes[0]; if(bs) for(const c of bs.categories) blend[c.categoryName]=c.score; }
-    else if(++noFace>12) face=null; }
+    if(lm){ noFace=0; if(!smooth||smooth.length!==lm.length) smooth=lm.map(p=>({x:p.x,y:p.y}));
+      else for(let i=0;i<lm.length;i++){ const s=smooth[i], d=Math.hypot(lm[i].x-s.x,lm[i].y-s.y), k=Math.min(1,.35+d*60); s.x+=(lm[i].x-s.x)*k; s.y+=(lm[i].y-s.y)*k; }   // steady when still, quick when moving
+      let x0=1,x1=0,y0=1,y1=0; for(const p of smooth){ x0=Math.min(x0,p.x); x1=Math.max(x1,p.x); y0=Math.min(y0,p.y); y1=Math.max(y1,p.y); }
+      face={ lm:smooth, w:x1-x0, cx:(x0+x1)/2, cy:(y0+y1)/2 }; blend={}; const bs=res.faceBlendshapes&&res.faceBlendshapes[0]; if(bs) for(const c of bs.categories) blend[c.categoryName]=c.score; }
+    else if(++noFace>12){ face=null; smooth=null; } }
   const tt=targetT(), k=1-Math.exp(-6*dt); T.s+=(tt.s-T.s)*k; T.x+=(tt.x-T.x)*k; T.y+=(tt.y-T.y)*k;
   g.setTransform(DPR,0,0,DPR,0,0); g.clearRect(0,0,W,H);
   g.save(); g.translate(T.x+video.videoWidth*T.s,T.y); g.scale(-T.s,T.s); g.drawImage(video,0,0); g.restore();
-  if(face){ R=regions(face.lm); drawMakeup(); drawGuide(t);
-    // face magic: a big smile sends hearts
+  if(face){ R=regions(face.lm); drawMakeup(); if(!shooting) drawGuide(t);
     const smile=((blend.mouthSmileLeft||0)+(blend.mouthSmileRight||0))/2; smileCool-=dt;
     if(smile>.55&&smileCool<=0){ smileCool=1.2; SFX.heart(); for(let i=0;i<3;i++) particles.push({ x:R.mid[0]+(Math.random()-.5)*R.ed*2.4, y:R.mid[1]+R.ed*.6, vx:(Math.random()-.5)*40, vy:-70-Math.random()*40, life:1.3, kind:'heart' }); }
-    if(!finished&&!stepBusy&&t-lastTouch>10000&&t-nagged>10000){ nagged=t; say(STEPS[step].say); }
-    if(hintEl.dataset.lost){ delete hintEl.dataset.lost; hint(finished?'You look amazing!':STEPS[step].hint); }
+    if((blend.jawOpen||0)>.5&&smileCool<=.6){ smileCool=1.2; SFX.sparkle(); for(let i=0;i<5;i++) particles.push({ x:R.lipMid[0], y:R.lipMid[1], vx:(Math.random()-.5)*160, vy:-60-Math.random()*120, life:1.2, kind:'star', c:['#ffd54a','#ff8fc8','#9fe3ff'][i%3] }); }
+    if(!stepBusy&&!done.has(tool.id)&&t-lastTouch>10000&&t-nagged>10000){ nagged=t; say(tool.say); }
+    if(hintEl.dataset.lost){ delete hintEl.dataset.lost; hint(tool.say); }
   } else { R=null; if(!hintEl.dataset.lost){ hintEl.dataset.lost=1; hint("Where did you go? Come closer so I can see your face!"); } }
-  drawParticles(dt);
+  if(!shooting) drawParticles(dt);
 }
-// photo of the finished look
-$('photo').onclick=async()=>{ ac(); SFX.sparkle(); try{ const blob=await new Promise(r=>cv.toBlob(r,'image/png'));
-  const dl=window.claude&&window.claude.use?await window.claude.use('downloads'):null;
-  if(dl) await dl.save({filename:'my-glow-look.png',data:new Uint8Array(await blob.arrayBuffer())});
-  else { const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='my-glow-look.png'; a.click(); } bubble('Saved!'); }catch(e){ bubble('Could not save'); } };
+// photo of the look (guides and effects hidden for one frame)
+let shooting=false;
+$('photo').onclick=async()=>{ ac(); SFX.sparkle(); shooting=true; await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+  try{ const blob=await new Promise(r=>cv.toBlob(r,'image/png')); shooting=false;
+    const dl=window.claude&&window.claude.use?await window.claude.use('downloads'):null;
+    if(dl) await dl.save({filename:'my-glow-look.png',data:new Uint8Array(await blob.arrayBuffer())});
+    else { const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='my-glow-look.png'; a.click(); } bubble('Photo saved!'); say('What a lovely photo!'); burst(16); }catch(e){ shooting=false; bubble('Could not save'); } };
 
 // ---------- start ----------
 async function start(){ const msg=$('msg'); ac(); msg.textContent='Starting the camera…';
@@ -248,11 +345,11 @@ async function start(){ const msg=$('msg'); ac(); msg.textContent='Starting the 
     const make=delegate=>vision.FaceLandmarker.createFromOptions(fileset,{ baseOptions:{ modelAssetPath:CFG.model, delegate }, runningMode:'VIDEO', numFaces:1, outputFaceBlendshapes:true });
     try{ landmarker=await make('GPU'); }catch(e){ landmarker=await make('CPU'); }
   }catch(e){ console.error(e); msg.textContent='The face tracker could not load. Check the internet connection and try again.'; return; }
-  $('cover').style.display='none'; resize(); T=targetT(); startStep(); requestAnimationFrame(frame);
+  $('cover').style.display='none'; resize(); T=targetT(); pick(TOOLS[0]); requestAnimationFrame(frame);
 }
 $('go').onclick=start;
 renderUI();
-window.__live={ look, get R(){return R;}, get face(){return face;}, get step(){return step;} };
+window.__live={ get look(){return look;}, get R(){return R;}, get face(){return face;}, get tool(){return tool.id;}, get done(){return [...done];}, TOOLS };
 </script>
 </body>
 </html>
